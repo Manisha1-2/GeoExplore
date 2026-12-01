@@ -5,9 +5,9 @@
 }
 
 :root {
-  font-family: "Inter", "Segoe UI", Arial, sans-serif;
-  color: #263b35;
-  background: #eef3f1;
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, "Helvetica Neue", Arial, sans-serif;
+  color: #0f172a;
+  background: #0f172a;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -18,15 +18,16 @@ html,
 body,
 #root {
   width: 100%;
-  min-height: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
 }
 
 body {
   min-width: 320px;
   min-height: 100vh;
-  margin: 0;
-  background: #eef3f1;
-  color: #263b35;
+  background: #f1f5f9;
+  color: #0f172a;
   overflow-x: hidden;
 }
 
@@ -40,7 +41,8 @@ button,
 input,
 select,
 textarea {
-  font: inherit;
+  font-family: inherit;
+  font-size: inherit;
 }
 
 button,
@@ -55,4 +57,5 @@ a {
 
 img {
   max-width: 100%;
+  display: block;
 }
