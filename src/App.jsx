@@ -15,6 +15,21 @@ function App() {
   const [calculatorRoute, setCalculatorRoute] = useState(null);
   const [isAboutOpen, setIsAboutOpen] = useState(false);
 
+  // Handle municipality selection from Location Explorer
+  const handleMunicipalitySelect = (municipality) => {
+    if (!municipality) {
+      setSelectedPlace(null);
+      return;
+    }
+
+    setSelectedPlace({
+      ...municipality,
+      name: municipality.municipality_name,
+      lat: Number(municipality.latitude),
+      lng: Number(municipality.longitude),
+    });
+  };
+
   const places = [
     // EXISTING KAVRE PLACES
     {
@@ -145,6 +160,7 @@ function App() {
           onTabChange={setActiveTab}
           onRouteCalculated={handleRouteCalculated}
           onClearRoute={handleClearRoute}
+          onMunicipalitySelect={handleMunicipalitySelect}
         />
 
         <section className="map-section">
