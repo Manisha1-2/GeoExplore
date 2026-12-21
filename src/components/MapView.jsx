@@ -18,8 +18,7 @@ import calculateDistance from "../utils/distance";
 function MapClickHandler({ onMapClick }) {
   useMapEvents({
     click: (event) => {
-      const clickedLocation = event.latlng;
-      onMapClick(clickedLocation);
+      onMapClick(event.latlng);
     },
   });
 
@@ -31,7 +30,6 @@ function FitMapToPlaces({ places, selectedPlace, routePoints }) {
   const map = useMap();
 
   useEffect(() => {
-    // Don't auto-fit if a single location or route is actively highlighted
     if (selectedPlace || routePoints) return;
 
     if (places.length > 0) {
@@ -55,9 +53,13 @@ function ZoomToSelectedPlace({ selectedPlace }) {
   const map = useMap();
 
   useEffect(() => {
-    if (selectedPlace) {
+    if (
+      selectedPlace &&
+      Number.isFinite(Number(selectedPlace.lat)) &&
+      Number.isFinite(Number(selectedPlace.lng))
+    ) {
       map.flyTo(
-        [selectedPlace.lat, selectedPlace.lng],
+        [Number(selectedPlace.lat), Number(selectedPlace.lng)],
         14.5,
         { duration: 1.2 }
       );
@@ -77,6 +79,7 @@ function FitMapToRoute({ routePoints }) {
         [routePoints.start.lat, routePoints.start.lng],
         [routePoints.end.lat, routePoints.end.lng],
       ];
+
       map.fitBounds(bounds, {
         padding: [60, 60],
         maxZoom: 13,
@@ -87,7 +90,7 @@ function FitMapToRoute({ routePoints }) {
   return null;
 }
 
-// Custom Marker generator functions
+// Custom location marker generator
 const createPlaceMarker = (isSelected) => {
   if (isSelected) {
     return divIcon({
@@ -124,6 +127,7 @@ const createPlaceMarker = (isSelected) => {
   });
 };
 
+// Distance measurement marker generator
 const createMeasureMarker = (type) => {
   const isStart = type === "start";
   const color = isStart ? "#10b981" : "#f43f5e";
@@ -154,15 +158,75 @@ function MapView({
 }) {
   const [measurementPoints, setMeasurementPoints] = useState([]);
 
-  // Memoized default and selected markers
-  const defaultMarker = useMemo(() => createPlaceMarker(false), []);
-  const selectedMarker = useMemo(() => createPlaceMarker(true), []);
-  const startMeasureMarker = useMemo(() => createMeasureMarker("start"), []);
-  const endMeasureMarker = useMemo(() => createMeasureMarker("end"), []);
+  // Memoized markers
+  const defaultMarker = useMemo(
+    () => createPlaceMarker(false),
+    []
+  );
+
+  const selectedMarker = useMemo(
+    () => createPlaceMarker(true),
+    []
+  );
+
+  const startMeasureMarker = useMemo(
+    () => createMeasureMarker("start"),
+    []
+  );
+
+  const endMeasureMarker = useMemo(
+    () => createMeasureMarker("end"),
+    []
+  );
+
+  // Include the selected municipality in the map markers.
+  // If it already exists in the original places, update its coordinates.
+  const mapPlaces = useMemo(() => {
+    if (!selectedPlace) return places;
+
+    const selectedName =
+      selectedPlace.name || selectedPlace.municipality_name;
+
+    const latitude = Number(selectedPlace.lat);
+    const longitude = Number(selectedPlace.lng);
+
+    if (
+      !selectedName ||
+      !Number.isFinite(latitude) ||
+      !Number.isFinite(longitude)
+    ) {
+      return places;
+    }
+
+    const selectedLocation = {
+      ...selectedPlace,
+      name: selectedName,
+      lat: latitude,
+      lng: longitude,
+    };
+
+    const alreadyExists = places.some(
+      (place) => place.name === selectedName
+    );
+
+    if (alreadyExists) {
+      return places.map((place) =>
+        place.name === selectedName
+          ? {
+              ...place,
+              ...selectedLocation,
+              district:
+                selectedLocation.district || place.district,
+            }
+          : place
+      );
+    }
+
+    return [...places, selectedLocation];
+  }, [places, selectedPlace]);
 
   // Handle map clicks to select measurement points
   const handleMapClick = (clickedLocation) => {
-    // If a calculator route was displayed, clear it when user clicks directly on map
     if (routePoints && onClearRoute) {
       onClearRoute();
     }
@@ -171,11 +235,12 @@ function MapView({
       if (previousPoints.length === 2) {
         return [clickedLocation];
       }
+
       return [...previousPoints, clickedLocation];
     });
   };
 
-  // Calculate distance after selecting two points on the map
+  // Calculate distance after selecting two points
   const distance =
     measurementPoints.length === 2
       ? calculateDistance(
@@ -186,25 +251,34 @@ function MapView({
         )
       : null;
 
-  // Clear selected measurement points
+  // Clear measurement points
   const clearMeasurement = () => {
     setMeasurementPoints([]);
+
     if (onClearRoute) {
       onClearRoute();
     }
   };
 
-  // Determine line coordinates: either from manual map clicks or from the calculator
+  // Determine line coordinates
   const linePoints = useMemo(() => {
     if (measurementPoints.length === 2) {
       return measurementPoints;
     }
+
     if (routePoints?.start && routePoints?.end) {
       return [
-        { lat: routePoints.start.lat, lng: routePoints.start.lng },
-        { lat: routePoints.end.lat, lng: routePoints.end.lng },
+        {
+          lat: routePoints.start.lat,
+          lng: routePoints.start.lng,
+        },
+        {
+          lat: routePoints.end.lat,
+          lng: routePoints.end.lng,
+        },
       ];
     }
+
     return null;
   }, [measurementPoints, routePoints]);
 
@@ -225,33 +299,40 @@ function MapView({
         <MapClickHandler onMapClick={handleMapClick} />
 
         <FitMapToPlaces
-          places={places}
+          places={mapPlaces}
           selectedPlace={selectedPlace}
           routePoints={routePoints}
         />
 
-        <ZoomToSelectedPlace selectedPlace={selectedPlace} />
+        <ZoomToSelectedPlace
+          selectedPlace={selectedPlace}
+        />
 
         <FitMapToRoute routePoints={routePoints} />
 
-        {/* Existing place markers */}
-        {places.map((place) => {
+        {/* Original places + selected municipality markers */}
+        {mapPlaces.map((place, index) => {
           const isSelected =
             selectedPlace &&
-            (selectedPlace.name === place.name || selectedPlace === place.name);
+            selectedPlace.name === place.name;
 
           return (
             <Marker
-              key={place.name}
+              key={`${place.name}-${index}`}
               position={[place.lat, place.lng]}
-              icon={isSelected ? selectedMarker : defaultMarker}
+              icon={
+                isSelected
+                  ? selectedMarker
+                  : defaultMarker
+              }
               eventHandlers={{
                 click: () => {
-                  if (onPlaceSelect) onPlaceSelect(place);
+                  if (onPlaceSelect) {
+                    onPlaceSelect(place);
+                  }
                 },
               }}
             >
-              {/* Tooltip on hover avoids clashing with OpenStreetMap raster text */}
               <Tooltip
                 direction="top"
                 offset={[0, isSelected ? -38 : -32]}
@@ -260,7 +341,9 @@ function MapView({
               >
                 <div className="tooltip-content">
                   <strong>{place.name}</strong>
-                  <span className="tooltip-sub">({place.district})</span>
+                  <span className="tooltip-sub">
+                    ({place.district || place.municipality_type || "Location"})
+                  </span>
                 </div>
               </Tooltip>
 
@@ -268,17 +351,28 @@ function MapView({
                 <div className="popup-card">
                   <div className="popup-header">
                     <h3>{place.name}</h3>
-                    <span className="popup-district-badge">{place.district}</span>
+                    <span className="popup-district-badge">
+                      {place.district || place.municipality_type || "Location"}
+                    </span>
                   </div>
 
                   <div className="popup-coords-grid">
                     <div className="coord-row">
-                      <span className="coord-label">Latitude:</span>
-                      <span className="coord-value">{place.lat.toFixed(5)}° N</span>
+                      <span className="coord-label">
+                        Latitude:
+                      </span>
+                      <span className="coord-value">
+                        {Number(place.lat).toFixed(5)}° N
+                      </span>
                     </div>
+
                     <div className="coord-row">
-                      <span className="coord-label">Longitude:</span>
-                      <span className="coord-value">{place.lng.toFixed(5)}° E</span>
+                      <span className="coord-label">
+                        Longitude:
+                      </span>
+                      <span className="coord-value">
+                        {Number(place.lng).toFixed(5)}° E
+                      </span>
                     </div>
                   </div>
 
@@ -288,7 +382,9 @@ function MapView({
                       className="popup-select-btn"
                       onClick={() => onPlaceSelect(place)}
                     >
-                      {isSelected ? "Selected Location" : "Select & Highlight"}
+                      {isSelected
+                        ? "Selected Location"
+                        : "Select & Highlight"}
                     </button>
                   )}
                 </div>
@@ -297,26 +393,44 @@ function MapView({
           );
         })}
 
-        {/* Measurement markers placed from map clicks */}
+        {/* Measurement markers */}
         {measurementPoints.map((point, index) => (
           <Marker
             key={`measure-${index}-${point.lat}-${point.lng}`}
             position={point}
-            icon={index === 0 ? startMeasureMarker : endMeasureMarker}
+            icon={
+              index === 0
+                ? startMeasureMarker
+                : endMeasureMarker
+            }
           >
             <Popup className="gis-custom-popup">
               <div className="popup-card">
                 <div className="popup-header">
-                  <h3>{index === 0 ? "Point A (Start)" : "Point B (Destination)"}</h3>
+                  <h3>
+                    {index === 0
+                      ? "Point A (Start)"
+                      : "Point B (Destination)"}
+                  </h3>
                 </div>
+
                 <div className="popup-coords-grid">
                   <div className="coord-row">
-                    <span className="coord-label">Latitude:</span>
-                    <span className="coord-value">{point.lat.toFixed(5)}° N</span>
+                    <span className="coord-label">
+                      Latitude:
+                    </span>
+                    <span className="coord-value">
+                      {point.lat.toFixed(5)}° N
+                    </span>
                   </div>
+
                   <div className="coord-row">
-                    <span className="coord-label">Longitude:</span>
-                    <span className="coord-value">{point.lng.toFixed(5)}° E</span>
+                    <span className="coord-label">
+                      Longitude:
+                    </span>
+                    <span className="coord-value">
+                      {point.lng.toFixed(5)}° E
+                    </span>
                   </div>
                 </div>
               </div>
@@ -324,7 +438,7 @@ function MapView({
           </Marker>
         ))}
 
-        {/* Polylines connecting points: outer subtle halo + inner sharp dashed stroke */}
+        {/* Distance measurement lines */}
         {linePoints && (
           <>
             <Polyline
@@ -336,6 +450,7 @@ function MapView({
                 lineCap: "round",
               }}
             />
+
             <Polyline
               positions={linePoints}
               pathOptions={{
@@ -357,6 +472,7 @@ function MapView({
             <span className="measure-icon">📏</span>
             <h4>Interactive Distance Measurement</h4>
           </div>
+
           {(measurementPoints.length > 0 || routePoints) && (
             <button
               type="button"
@@ -372,27 +488,40 @@ function MapView({
         {measurementPoints.length === 0 && !routePoints && (
           <div className="measure-step-hint">
             <span className="step-pill">Step 1</span>
-            <p>Click anywhere on the map to set starting point (A).</p>
+            <p>
+              Click anywhere on the map to set starting point (A).
+            </p>
           </div>
         )}
 
         {measurementPoints.length === 1 && (
           <div className="measure-step-hint in-progress">
             <span className="step-pill active">Step 2</span>
-            <p>Now click destination point (B) on the map.</p>
+            <p>
+              Now click destination point (B) on the map.
+            </p>
           </div>
         )}
 
         {distance !== null && (
           <div className="measure-result-box">
             <div className="result-metric-row">
-              <span className="result-metric-label">Great-Circle Distance:</span>
-              <strong className="result-metric-km">{distance.toFixed(2)} km</strong>
+              <span className="result-metric-label">
+                Great-Circle Distance:
+              </span>
+              <strong className="result-metric-km">
+                {distance.toFixed(2)} km
+              </strong>
             </div>
+
             <div className="result-metric-sub">
-              <span>{Math.round(distance * 1000).toLocaleString()} metres</span>
+              <span>
+                {Math.round(distance * 1000).toLocaleString()} metres
+              </span>
               <span>•</span>
-              <span>{(distance * 0.621371).toFixed(2)} miles</span>
+              <span>
+                {(distance * 0.621371).toFixed(2)} miles
+              </span>
             </div>
           </div>
         )}
@@ -400,11 +529,19 @@ function MapView({
         {routePoints && measurementPoints.length === 0 && (
           <div className="measure-result-box">
             <div className="result-metric-row">
-              <span className="result-metric-label">Route: {routePoints.start.name} → {routePoints.end.name}</span>
-              <strong className="result-metric-km">{routePoints.distance.toFixed(2)} km</strong>
+              <span className="result-metric-label">
+                Route: {routePoints.start.name} → {routePoints.end.name}
+              </span>
+
+              <strong className="result-metric-km">
+                {routePoints.distance.toFixed(2)} km
+              </strong>
             </div>
+
             <div className="result-metric-sub">
-              <span>{Math.round(routePoints.distance * 1000).toLocaleString()} metres</span>
+              <span>
+                {Math.round(routePoints.distance * 1000).toLocaleString()} metres
+              </span>
             </div>
           </div>
         )}
